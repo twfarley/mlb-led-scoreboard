@@ -35,9 +35,14 @@ here. Pushing such a branch mails a build result to the whole org
 `feature/config-web-editor @ 6f80589` — and it is pure noise for maintainers who did
 not ask for it.
 
-`feature/config-web-editor` was the head of PR #765, which is now **closed**, so no
-branch here currently feeds upstream CI and the blocked list is empty. Add to it
-whenever you open a new upstream PR.
+**Currently blocked: `fix/news-countdown-stale-today`**, the head of
+[PR #795](https://github.com/MLB-LED-Scoreboard/mlb-led-scoreboard/pull/795) (open
+against `dev`). Nothing else here feeds upstream CI:
+[#765](https://github.com/MLB-LED-Scoreboard/mlb-led-scoreboard/pull/765)
+(`feature/config-web-editor`) is closed and
+[#786](https://github.com/MLB-LED-Scoreboard/mlb-led-scoreboard/pull/786)
+(`feature/verbose-128x64`) is **merged**. Only an *open* PR's head triggers anything,
+so take a branch back off the list once its PR lands.
 
 A `pre-push` hook enforces this, and also refuses `upstream` outright. Hooks are not
 tracked by git, so **a fresh clone starts unprotected** — run:
@@ -46,35 +51,79 @@ tracked by git, so **a fresh clone starts unprotected** — run:
 tools/install-git-hooks.sh
 ```
 
-It reads the blocked list from `git config --get-all fork.noPushBranches`; edit the
-`BLOCKED` line in that script and re-run to add one. `git push --no-verify` overrides
-it, which is the right escape hatch when you genuinely mean to update a PR.
+The script is the single source of truth: edit its `BLOCKED` line and re-run. It
+reconciles `git config fork.noPushBranches` to match, so removing a branch there
+actually unblocks it. Verify with:
+
+```sh
+git config --get-all fork.noPushBranches
+```
+
+`git push --no-verify` overrides the hook, which is the right escape hatch when you
+genuinely mean to update a PR.
+
+The hook refuses the whole push if *any* ref in it is blocked, so a `git push --all`
+while a PR is open fails rather than partially succeeding. A GUI clone arrives with
+the stock git-lfs hook in that slot; the installer keeps it as `pre-push.replaced`
+(this repo tracks no LFS patterns, so nothing is lost).
 
 Note that pushes to this fork's own `master` are fine: only `readme-toc.yml` runs on
 `push`, and that executes in the fork and notifies nobody but you.
 
 ### Branches
 
-`master` is the integration branch and what the Pi runs. Everything below is merged into
-it; the topic branches are kept so individual pieces stay reviewable.
+`master` is the integration branch. Everything below is merged into it; the topic
+branches are kept so individual pieces stay reviewable.
 
-- `master` — upstream v9.2.2 plus all of the below. **Work here** unless you have a
-  reason not to: the layout editor and monitor need the union of the other branches
-  (the anchor metadata references elements that only exist once layout is merged).
+> **Local `master` is NOT the fork's `master`.** The local branch is stranded at
+> `7aa3579`, two commits on top of `f7d1e8d` — both of them superseded upstream and
+> deliberately dropped during the v9.2.2 rebase. `origin/master` is 113 commits ahead
+> of it. Treat `origin/master` as the truth and check before you work:
+>
+> ```sh
+> git rev-list --left-right --count master...origin/master
+> ```
+>
+> The two stranded commits survive on `feature/score-bug-plugin`, so the local branch
+> can be reset onto `origin/master` whenever it is in the way.
+
+- `master` — upstream v9.2.2 (`fbc1a4d`) plus all of the below: 66 commits ahead of
+  `upstream/master`, nothing behind it, but **36 behind `upstream/dev`**, which is
+  v9.3.0 and broke the plugin font API. **Work here** unless you have a reason not to:
+  the layout editor and monitor need the union of the other branches (the anchor
+  metadata references elements that only exist once layout is merged).
 - `feature/layout` — the 128x64 score bug, the two-arrow inning indicator, and the
   retunes for final / pregame / status / inning-break / no-hitter.
 - `feature/layout-editor` — the WYSIWYG editor and the layout monitor. Kept level with
   `master`.
 - `feature/homeassistant-plugin` — Home Assistant dashboard plugin (Bullpen). Note the
   singular: `feature/homeassistant-plugins` was its pre-rebase name and is deleted.
+- `feature/line-score` — the inning-by-inning line score on the break and final
+  screens. Merged; one commit behind `origin/master`.
+- `feature/ha-font-compat` — makes the HA plugin read font metrics from either the
+  9.2.2 dict or the 9.3.0 `Font` object, so the Pi can run `upstream/dev`. **Not**
+  merged into `master`.
+- `feature/weather-page` — the recoloured weather screen and redrawn icons. It was
+  merged into `master` and then **reverted** off it; the branch is kept only so the
+  work stays reachable.
+- `fix/news-countdown-stale-today` — cut from `upstream/dev`, not from here. The head
+  of open PR #795, so it is on the blocked list above.
 - `feature/config-web-editor` — schema-driven local web config editor. Was
   [PR #765](https://github.com/MLB-LED-Scoreboard/mlb-led-scoreboard/pull/765), now
   **closed**: maintainers preferred extending their static editor, and upstream's
   `leagues` key superseded the `sport_ids` option it added.
-- `homekit` — 27 commits that exist nowhere else, ~155 behind upstream. Left alone
-  deliberately; contains API-throttling and caching work with no counterpart in master.
-- Local tags `backup/*` mark pre-rebase tips. They are **not pushed**, so they only
-  exist on this machine.
+- `feature/verbose-128x64` — the upstream-facing layout PR. **Merged** as
+  [#786](https://github.com/MLB-LED-Scoreboard/mlb-led-scoreboard/pull/786), so that
+  work is upstream now and the branch is historical.
+- `homekit` — 27 commits that exist nowhere else, 155 behind `upstream/master`. Left
+  alone deliberately; contains API-throttling and caching work with no counterpart in
+  master.
+- **There are no `backup/*` tags.** Earlier notes claimed
+  `backup/score-bug-prerebase` and `backup/score-bug-postrebase` existed; `git tag -l`
+  shows only the 110 upstream release tags. Pre-rebase history survives on the local
+  `feature/score-bug-plugin` and `feature/score-bug-layout` branches instead, neither
+  of which is pushed — so it only exists on this machine. Tag or push them if that
+  matters.
 
 Maintainers prefer **plugins over core changes**. Core edits are fine on this fork;
 they just cost merge friction and are a harder sell upstream.
@@ -191,8 +240,9 @@ and the pitch-speed overlay were **not** ported.
    branch renamed `feature/score-bug-plugin` → **`feature/score-bug-128x64`** (the work
    is gated core additions, not a plugin). That directory was the sole cause of the
    typecheck CI failure: `mypy .` went from 9 errors — all inside `score_bug/` — to
-   clean. The old history is tagged `backup/score-bug-postrebase` if the plugin
-   scaffolding is ever wanted again.
+   clean. **Correction:** the rename and the tag never actually happened. There is no
+   `feature/score-bug-128x64` and no `backup/score-bug-postrebase`; the local branch is
+   still called `feature/score-bug-plugin` and is where that history lives.
 2. **Pregame / status screens were laid out assuming teams on top.** Now that teams
    sit at y=28–63 on 128x64, the `pregame.*` and `status.*` coordinates likely want
    retuning. ~~The final screen renders acceptably but was not designed for this
@@ -208,17 +258,26 @@ and the pitch-speed overlay were **not** ported.
    `master` at v9.2.2 (`fbc1a4d`). Two commits were dropped as superseded upstream:
    `7aa3579` ("Delayed: Tiebreaker" status, merged upstream) and `fea9d6b` (drop
    sportId 51 — upstream's `data/leagues.py` now narrows WBC to `leagueId=159,160`,
-   which fixes the same Appalachian-League leak without losing WBC). Pre-rebase tip is
-   tagged `backup/score-bug-prerebase`. Upstream's `leagues` work still **supersedes**
-   the `sport_ids` approach on `feature/config-web-editor` — reconcile PR #765
-   against it.
+   which fixes the same Appalachian-League leak without losing WBC). Those two commits
+   are still reachable on `feature/score-bug-plugin` — **not** via a
+   `backup/score-bug-prerebase` tag, which does not exist. Upstream's `leagues` work
+   still **supersedes** the `sport_ids` approach on `feature/config-web-editor` —
+   reconcile PR #765 against it.
 4. ~~The old `origin/feature/score-bug-plugin` branch is stale.~~ **Done** — deleted
-   from the fork. Its history (including `score_bug/`) now survives **only** in the
-   local tags `backup/score-bug-prerebase` and `backup/score-bug-postrebase`, which
-   have not been pushed. Push them if you want that recoverable off this machine.
-5. **The fork's own `master` (`origin/master`) is 49 commits behind upstream**, still
-   at `f7d1e8d`. Local `master` has been fast-forwarded to `fbc1a4d`; the fork has not.
-   A stale fork master is what let the last round of drift go unnoticed.
+   from the fork. Its history (including `score_bug/`) survives **only** on the local
+   `feature/score-bug-plugin` branch, which is not pushed, so it exists on this machine
+   and nowhere else. The `backup/*` tags this item used to cite were never created.
+   Push the branch if you want that recoverable.
+5. ~~The fork's own `master` is behind upstream.~~ **Inverted, and still open the
+   other way round.** `origin/master` is current — based on `fbc1a4d` (v9.2.2), 66
+   commits ahead of `upstream/master` and nothing behind it. It is the **local**
+   `master` that is stranded, at `7aa3579` on top of `f7d1e8d`, 113 behind the fork.
+   See the warning in **Branches**. Reset it onto `origin/master` when convenient.
+6. **`master` is 36 commits behind `upstream/dev` (v9.3.0)**, which changed the plugin
+   font API: `Layout.font()` returns the driver's `Font` object with metrics as
+   attributes, where 9.2.2 returned a dict with them under `size`. The Pi runs `dev`,
+   so anything merged here needs that compatibility before it can be deployed —
+   `feature/ha-font-compat` does it for the HA plugin and is not merged yet.
 
 ## Commands
 
@@ -242,9 +301,14 @@ modules need `PYTHONPATH=.`.
 `requirements.txt`. CI runs 3.13; 3.10 is the floor and is in the unittest matrix:
 
 ```sh
-uv venv --python /opt/homebrew/bin/python3.10 venv
+uv venv --python /opt/homebrew/bin/python3.15 venv
 VIRTUAL_ENV=venv uv pip install -r requirements.txt -r requirements.dev.txt
 ```
+
+**Check which interpreter Homebrew actually has** (`ls /opt/homebrew/bin/python3.*`) rather
+than copying the version above. As of 2026-12-13 it is 3.15 and 3.14 is gone — a `venv` built
+against a since-removed interpreter leaves a symlink that `ls` shows and `exec` fails on, so
+`venv/bin/python` dies with "no such file or directory" and the fix is to rebuild, not repair.
 
 `uv venv --python 3.13` (auto-download) fails behind the proxy — python-build-standalone
 is fetched from GitHub releases, which is blocked. Point `--python` at a Homebrew
@@ -280,9 +344,28 @@ config change keeps failing; `rm` that file to recover mid-rebase.
 
 ## Deploying to the Pi
 
-As of 2026-09-12 the Pi is on **`master`**, which is where all the layout work lives. It was on
-`feature/homeassistant-plugins` — a branch that no longer exists on the fork, since it was rebased
-into `feature/homeassistant-plugin` and merged into `master`. The Pi's local copy is the last one.
+**As of 2026-12-13 the Pi is on `upstream/dev` (v9.3.0)**, not on this fork's `master`, so it
+is deliberately running *none* of the layout work. It was moved there to test upstream branches
+ahead of a PR. Consequences while it stays there:
+
+- `git pull` in `~/mlb-led-scoreboard` pulls from whichever remote the Pi's checkout tracks —
+  check with `git -C ~/mlb-led-scoreboard status -sb` before assuming it follows the fork.
+- v9.3.0 changed the plugin font API, so the 9.2.2-era plugins crash their render thread until
+  rebuilt. All three were hit in turn: `standings` (`font["size"]`), `bullpen`'s scrolling text
+  (`font.width`, which also needs `pip install --force-reinstall -r requirements.rpi.txt` to
+  pick up the newer rpi-rgb-led-matrix binding) and `homeassistant` (`font["size"]`, fixed by
+  `feature/ha-font-compat`). A bare `pip install -r requirements.rpi.txt` reports success and
+  installs nothing, because pip sees `rgbmatrix 0.0.1` already satisfied.
+- The postseason bracket renders all offseason (`is_postseason()` stays true until the next
+  `regularSeasonEndDate`) and there is no setting to turn it off, so it is the first thing to
+  crash after a version jump.
+
+It was previously on `feature/homeassistant-plugins` — a branch that no longer exists on the
+fork, since it was rebased into `feature/homeassistant-plugin` and merged into `master`. The
+Pi's local copy is the last one.
+
+To put it back on the fork's integration branch, `git checkout master` first — the `git pull`
+below assumes the checkout is already on the branch you want:
 
 ```sh
 cd ~/mlb-led-scoreboard
